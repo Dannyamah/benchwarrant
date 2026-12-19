@@ -7,19 +7,25 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        python: ["3.9", "3.13"]
+        python: ["3.10", "3.x"]  # 3.9 is gone from hosted runners; it is tested locally
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m unittest discover -s tests -v
+      - name: Behaviour tests
+        shell: bash
+        run: |
+          python -m unittest discover -s tests -v > test.log 2>&1 && { tail -4 test.log; exit 0; }
+          cat test.log
+          python -c "import sys; t = open('test.log').read(); i = t.find('=' * 70); print('::error::' + t[i:i + 6000].replace(chr(10), '%0A'))"
+          exit 1
 
   sprint-lines:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Count lines with the judges' own counter
         run: |
           curl -sSfL -o sprint_count.py https://codeolympics.com/winter-2026/sprint_count.py

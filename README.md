@@ -1,5 +1,7 @@
 # Bench Warrant
 
+[![ci](https://github.com/Dannyamah/benchwarrant/actions/workflows/ci.yml/badge.svg)](https://github.com/Dannyamah/benchwarrant/actions/workflows/ci.yml)
+
 **Finds the commit that made your code slower, and won't accuse anyone without evidence.**
 300 lines of standard-library Python. Code Olympics Winter 2026, **Sprint** discipline.
 
@@ -51,7 +53,7 @@ Needs Python 3.9+ and git. Nothing to install.
 git clone https://github.com/Dannyamah/benchwarrant && cd benchwarrant
 make demo        # 64 commits, one of them 25% slower: watch it get named (about 20 s)
 make demo-clear  # the same history with nothing planted: nobody gets blamed
-make test        # 29 behaviour tests, about a minute
+make test        # 30 behaviour tests, about a minute
 ```
 
 No `make` (Windows)? `python tests/fixture.py demo-repo` builds the demo repository. Then run
@@ -161,7 +163,7 @@ uses `--metric` with planted noise so the results do not depend on the judge's m
 [`tests/evaluate.py`](tests/evaluate.py) shows exactly what the naive baseline does: time GOOD and
 BAD once, threshold halfway, `git bisect run`. Raw results: [`evidence/results.json`](evidence/results.json).
 
-**Tests.** `make test` runs 29 behaviour tests against the real CLI in real git repositories
+**Tests.** `make test` runs 30 behaviour tests against the real CLI in real git repositories
 built by [`tests/fixture.py`](tests/fixture.py). Each one also checks that no worktree was left
 behind. They cover:
 
@@ -174,9 +176,14 @@ behind. They cover:
 - **Hostile input:**
   - an unknown revision, GOOD and BAD swapped or equal, not a repository
   - a benchmark that crashes at GOOD, that does not exist, or that hangs (timeout)
-  - a `--metric` that never matches, or finds zero or a negative number
+  - a `--metric` that never matches, or finds zero, a negative number, `inf` or `nan`
   - 12 KB of binary garbage on stdout
   - a failing `--build`, running from a subfolder, a dirty checkout, and seven kinds of bad option
+  - Ctrl-C in the middle of an investigation (every worktree is still removed)
+
+CI runs them on Linux, macOS and Windows with Python 3.10 and the latest 3.x. Python 3.9 is
+tested locally (3.9.6 on macOS); hosted runners no longer offer it. CI also runs the judges'
+line counter.
 
 ## The one rule
 
