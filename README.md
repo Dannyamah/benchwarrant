@@ -253,7 +253,7 @@ What Bench Warrant does not do, or does only roughly:
 
 | Criterion | Where to look |
 |---|---|
-| Functionality | `make demo`, `make demo-clear`, `make test`; the hostile-input tests in `tests/test_warrant.py` |
+| Functionality | `make demo`, `make demo-clear`, `make test`; the hostile-input tests in `tests/test_warrant.py`; a real Pygments regression found ([evidence/REAL_WORLD.md](evidence/REAL_WORLD.md)) |
 | Discipline mastery (Sprint) | The counter output above; one file, standard library only, no packed lines; every line does work |
 | Code quality | [`warrant.py`](warrant.py) top to bottom: 20 small functions, and comments that say why |
 | Innovation | Statistically honest bisection: three-way races, paid-for early stopping, and INCONCLUSIVE as a verdict. [DECISIONS.md](DECISIONS.md) explains each choice |
