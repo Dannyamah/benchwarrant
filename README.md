@@ -42,7 +42,8 @@ In 300 seeded trials against the usual `git bisect run` recipe ([how we measured
 | 95% interval contains the true slowdown | 160 / 163 (98%) | no interval |
 
 When the evidence is not there, it says INCONCLUSIVE and tells you why, instead of sending you
-to read an innocent diff.
+to read an innocent diff. On a real project's history it found the commit behind a documented
+Pygments slowdown, out of 168, and an independent check agrees ([details](evidence/REAL_WORLD.md)).
 
 ## Why
 
@@ -127,6 +128,18 @@ each commit. **Your own working tree is never touched**, uncommitted edits inclu
 `runs_each`, `suspects`, `runs` and `seconds`.
 
 ## Evidence
+
+### A real regression in a real project
+
+In 2020 a markdown file took 21 seconds to highlight with Pygments
+([pygments#1617](https://github.com/pygments/pygments/issues/1617)). The issue was fixed, but
+nobody recorded which commit caused it. Given only the releases `2.6.1` and `2.7.3`,
+**Bench Warrant names `a486735f` "Improve Markdown lexer (#1495)" out of 168 commits**: 8 steps,
+224 real timed runs, 99 seconds. That is exactly the commit that `git log -S` shows added the
+slow regex. The full transcript, the oracle and what this does and does not prove are in
+[evidence/REAL_WORLD.md](evidence/REAL_WORLD.md). Reproduce it with `python3 tests/real_world.py`.
+
+### 300 planted regressions against naive bisect
 
 `tests/evaluate.py` builds 300 fresh 64-commit repositories. In each one a slowdown of 0%, 5%, 10%,
 25% or 50% sits at a random commit, under benchmark noise of ±2%, ±5% or ±10% per run, with 20
