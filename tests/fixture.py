@@ -1,6 +1,6 @@
 """Builds throwaway git repositories with a slowdown planted at a known commit.
 
-    python tests/fixture.py DIR [--commits 64] [--culprit 41] [--slowdown 25] [--noise 5]
+    python tests/fixture.py DIR [--commits 64] [--culprit 41] [--slowdown 25] [--noise 5] [--base 20]
 
 Each commit carries bench.py, which prints "score: X" and, with --sleep, also takes
 about X milliseconds of wall time. X is BASE * (1 + slowdown) from the culprit onwards, with
@@ -76,6 +76,7 @@ if __name__ == "__main__":
     p.add_argument("--culprit", type=int, default=41)
     p.add_argument("--slowdown", type=float, default=25, help="percent")
     p.add_argument("--noise", type=float, default=5, help="percent")
+    p.add_argument("--base", type=float, default=20, help="milliseconds of work per run with --sleep")
     a = p.parse_args()
-    build(a.dir, a.commits, a.culprit, a.slowdown / 100, a.noise / 100)
+    build(a.dir, a.commits, a.culprit, a.slowdown / 100, a.noise / 100, base=a.base)
     print(f"built {a.dir}: {a.commits} commits, +{a.slowdown}% planted at commit {a.culprit}, noise {a.noise}%")

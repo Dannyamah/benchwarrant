@@ -6,13 +6,13 @@ DEMO := $(shell mktemp -d 2>/dev/null || echo /tmp/benchwarrant-demo)
 
 # A 64-commit repository where commit 41 made the benchmark 25% slower. Real wall-clock timing.
 demo:
-	@$(PY) tests/fixture.py "$(DEMO)/repo" --commits 64 --culprit 41 --slowdown 25 --noise 3
+	@$(PY) tests/fixture.py "$(DEMO)/repo" --commits 64 --culprit 41 --slowdown 25 --noise 3 --base 50
 	$(PY) warrant.py bisect HEAD~63 HEAD --repo "$(DEMO)/repo" -- $(PY) bench.py --sleep; echo "exit code $$?"
 	@rm -rf "$(DEMO)"
 
 # The same repository with nothing planted: the right answer is to blame nobody.
 demo-clear:
-	@$(PY) tests/fixture.py "$(DEMO)/repo" --commits 64 --slowdown 0 --noise 3
+	@$(PY) tests/fixture.py "$(DEMO)/repo" --commits 64 --slowdown 0 --noise 3 --base 50
 	$(PY) warrant.py bisect HEAD~63 HEAD --repo "$(DEMO)/repo" -- $(PY) bench.py --sleep; echo "exit code $$?"
 	@rm -rf "$(DEMO)"
 

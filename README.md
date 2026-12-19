@@ -3,22 +3,34 @@
 [![ci](https://github.com/Dannyamah/benchwarrant/actions/workflows/ci.yml/badge.svg)](https://github.com/Dannyamah/benchwarrant/actions/workflows/ci.yml)
 
 **Finds the commit that made your code slower, and won't accuse anyone without evidence.**
-300 lines of standard-library Python. Code Olympics Winter 2026, **Sprint** discipline.
+249 lines of standard-library Python, one file. Code Olympics Winter 2026, **Sprint** discipline.
+
+`make demo`: a 64-commit history where commit #41 made the benchmark 25% slower, timed for real:
 
 ```
-$ python3 warrant.py bisect v1.4 HEAD -- python3 bench.py
-suspects: 63 commits after da6431f api: add pagination to /orders (#1)
-good -> bad: +9.4% (+6.5% to +14.9%, 8 runs each)
-step 1 of ~6: ec4307c perf: tune connection pool (#32)
-    good -> it -0.7% (-4.5% to +6.1%, 8 runs each), it -> bad +8.1% (+3.4% to +12.1%, 8 runs each) = fast
-...
-step 6 of ~6: 24b476a cache: switch serializer to json for portability (#41)
-    good -> it +8.4% (+4.3% to +19.4%, 8 runs each), it -> bad +2.0% (-3.8% to +6.0%, 8 runs each) = slow
-parent -> suspect: +6.9% (+3.1% to +14.4%, 18 runs each)
-GUILTY  24b476a cache: switch serializer to json for portability (#41)
-  +6.9% (+3.1% to +14.4%, 18 runs each) against its parent
-evidence: 268 benchmark runs in 16.7s
+$ python3 warrant.py bisect HEAD~63 HEAD -- python3 bench.py --sleep
+suspects: 63 commits after 75b7f80 api: add pagination to /orders (#1)
+good -> bad: +11.9% (+9.2% to +15.9%, 8 runs each)
+step 1 of ~6: ba87eae perf: tune connection pool (#32)
+    good -> it -2.1% (-8.3% to +3.9%, 8 runs each), it -> bad +14.4% (+8.5% to +18.9%, 8 runs each) = fast
+step 2 of ~6: 6e84056 docs: clarify retry semantics (#48)
+    good -> it +10.8% (+6.5% to +18.0%, 8 runs each), it -> bad +1.3% (-3.8% to +4.9%, 8 runs each) = slow
+step 3 of ~6: 481b4b0 fix: off-by-one in invoice totals (#40)
+    good -> it -5.7% (-10.4% to +0.3%, 8 runs each), it -> bad +19.6% (+15.8% to +24.7%, 8 runs each) = fast
+step 4 of ~6: 773249a perf: tune connection pool (#44)
+    good -> it +9.8% (+3.8% to +16.0%, 8 runs each), it -> bad +2.3% (-4.4% to +8.6%, 8 runs each) = slow
+step 5 of ~6: a7f38b9 feat: export orders as CSV (#42)
+    good -> it +11.8% (+6.7% to +16.3%, 8 runs each), it -> bad -3.0% (-7.1% to +2.2%, 8 runs each) = slow
+step 6 of ~6: f1ee71c cache: switch serializer to json for portability (#41)
+    good -> it +8.7% (+4.2% to +13.5%, 8 runs each), it -> bad +1.3% (-3.2% to +5.8%, 8 runs each) = slow
+parent -> suspect: +16.8% (+9.6% to +23.9%, 8 runs each)
+GUILTY  f1ee71c cache: switch serializer to json for portability (#41)
+  +16.8% (+9.6% to +23.9%, 8 runs each) against its parent
+evidence: 176 benchmark runs in 20.5s
 ```
+
+Every step shows its evidence: "it" is the middle commit, raced against GOOD and BAD. The 25%
+shows up as about 12 to 17% because the wall time includes Python starting up.
 
 In 300 seeded trials against the usual `git bisect run` recipe ([how we measured](#evidence)):
 
@@ -56,7 +68,7 @@ make demo-clear  # the same history with nothing planted: nobody gets blamed
 make test        # 30 behaviour tests, about a minute
 ```
 
-No `make` (Windows)? `python tests/fixture.py demo-repo` builds the demo repository. Then run
+No `make` (Windows)? `python tests/fixture.py demo-repo --base 50` builds the demo repository. Then run
 `python warrant.py bisect HEAD~63 HEAD --repo demo-repo -- python bench.py --sleep`.
 
 On your own project:
