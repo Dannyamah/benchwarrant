@@ -19,6 +19,7 @@ import os
 import random
 import re
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -296,6 +297,7 @@ def parse(argv):
 
 def main(argv=None):
     opts, cmd = parse(sys.argv[1:] if argv is None else argv)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # a cancelled CI job still cleans up (finally)
     log = (lambda msg: None) if opts.quiet else (lambda msg: print(msg, file=sys.stderr, flush=True))
     started, bench = time.monotonic(), None
     try:

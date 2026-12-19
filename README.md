@@ -179,7 +179,7 @@ behind. They cover:
   - a `--metric` that never matches, or finds zero, a negative number, `inf` or `nan`
   - 12 KB of binary garbage on stdout
   - a failing `--build`, running from a subfolder, a dirty checkout, and seven kinds of bad option
-  - Ctrl-C in the middle of an investigation (every worktree is still removed)
+  - Ctrl-C or a SIGTERM (a cancelled CI job) in the middle of an investigation: every worktree is still removed
 
 CI runs them on Linux, macOS and Windows with Python 3.10 and the latest 3.x. Python 3.9 is
 tested locally (3.9.6 on macOS); hosted runners no longer offer it. CI also runs the judges'
@@ -191,12 +191,12 @@ Sprint: at most 300 lines, standard library only. The judges' own counter:
 
 ```
 $ python3 sprint_count.py .
-   247  warrant.py
-   247  TOTAL of 300: inside the limit
-        3 test file(s) not counted
+   249  warrant.py
+   249  TOTAL of 300: inside the limit
+        4 test file(s) not counted
 ```
 
-The only imports are `argparse json os random re shutil statistics subprocess sys tempfile time`.
+The only imports are `argparse json os random re shutil signal statistics subprocess sys tempfile time`.
 There is no requirements file, nothing copied from libraries, and no packed lines. Tests, the
 fixture and the evaluation harness live in `tests/`, which the rules leave free.
 

@@ -148,8 +148,7 @@ class CompareAndNoise(Case):
         repo, revs = self.repo(slowdown=0.25)
         code, out, _ = self.warrant(repo, "compare", revs[0], revs[-1], *METRIC, *BENCH)
         self.assertEqual((code, out["verdict"]), (1, "slower"))
-        self.assertLess(out["interval"][0], 0.25)
-        self.assertGreater(out["interval"][1], 0.25)
+        self.assertLess(abs(out["change"] - 0.25), 0.05)  # coverage is measured in evaluate.py, not here
         code, out, _ = self.warrant(repo, "compare", revs[0], revs[5], *METRIC, *BENCH)
         self.assertEqual((code, out["verdict"]), (0, "clear"))
 
@@ -212,20 +211,24 @@ class HostileInput(Case):
                 self.assertEqual(code, 3)
                 self.assertIn("must be a positive, finite number", err)
 
-    @unittest.skipIf(os.name == "nt", "Windows has no SIGINT to send to a child process")
-    def test_ctrl_c_cleans_up_every_worktree(self):
+    @unittest.skipIf(os.name == "nt", "Windows has no SIGINT or SIGTERM to send to a child process")
+    def test_ctrl_c_and_kill_clean_up_every_worktree(self):
         repo, revs = self.repo(slowdown=0.25)
-        proc = subprocess.Popen([sys.executable, WARRANT, "bisect", revs[0], revs[-1], "--", sys.executable,
-                                 "-c", "import time; time.sleep(0.2)"], cwd=repo, stderr=subprocess.PIPE, text=True)
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline and len(worktrees(repo)) < 3:  # mid-investigation: GOOD and BAD out
-            time.sleep(0.1)
-        self.assertEqual(len(worktrees(repo)), 3, "never got going")
-        proc.send_signal(signal.SIGINT)
-        _, err = proc.communicate(timeout=60)
-        self.assertEqual(proc.returncode, 130)
-        self.assertIn("interrupted", err)
-        self.assertEqual(len(worktrees(repo)), 1)
+        for sig, code, said in ((signal.SIGINT, 130, "interrupted"), (signal.SIGTERM, 143, "")):
+            with self.subTest(signal=sig.name):
+                # a shell's background jobs inherit "ignore SIGINT"; give the child the normal handler
+                proc = subprocess.Popen([sys.executable, WARRANT, "bisect", revs[0], revs[-1], "--", sys.executable,
+                                         "-c", "import time; time.sleep(0.2)"], cwd=repo, stderr=subprocess.PIPE,
+                                        text=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline and len(worktrees(repo)) < 3:  # mid-investigation
+                    time.sleep(0.05)
+                self.assertEqual(len(worktrees(repo)), 3, "never got going")
+                proc.send_signal(sig)
+                _, err = proc.communicate(timeout=60)
+                self.assertEqual(proc.returncode, code)
+                self.assertIn(said, err)
+                self.assertEqual(len(worktrees(repo)), 1)
 
     def test_binary_garbage_output_does_not_crash(self):
         repo, revs = self.repo(slowdown=0.25)
