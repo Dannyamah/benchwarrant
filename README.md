@@ -1,0 +1,187 @@
+# Bench Warrant
+
+**Finds the commit that made your code slower, and won't accuse anyone without evidence.**
+300 lines of standard-library Python. Code Olympics Winter 2026, **Sprint** discipline.
+
+```
+$ python3 warrant.py bisect v1.4 HEAD -- python3 bench.py
+suspects: 63 commits after da6431f api: add pagination to /orders (#1)
+good -> bad: +9.4% (+6.5% to +14.9%, 8 runs each)
+step 1 of ~6: ec4307c perf: tune connection pool (#32)
+    good -> it -0.7% (-4.5% to +6.1%, 8 runs each), it -> bad +8.1% (+3.4% to +12.1%, 8 runs each) = fast
+...
+step 6 of ~6: 24b476a cache: switch serializer to json for portability (#41)
+    good -> it +8.4% (+4.3% to +19.4%, 8 runs each), it -> bad +2.0% (-3.8% to +6.0%, 8 runs each) = slow
+parent -> suspect: +6.9% (+3.1% to +14.4%, 18 runs each)
+GUILTY  24b476a cache: switch serializer to json for portability (#41)
+  +6.9% (+3.1% to +14.4%, 18 runs each) against its parent
+evidence: 268 benchmark runs in 16.7s
+```
+
+__HEADLINE__
+
+## Why
+
+"The API got 20% slower since the last release, and there are 140 commits in between. Which one
+did it?" The usual answer is `git bisect run` with a script that times the benchmark once and
+compares it with a threshold. But `git bisect` was built for tests that pass or fail. A timing
+is a noisy number: one slow run on a busy laptop marks an innocent commit as guilty, the search
+heads the wrong way, and `git bisect` still names a commit with full confidence. People then
+spend an afternoon reading a diff that did nothing wrong.
+
+Big projects solve this with infrastructure: Chromium runs a bisect service (Pinpoint) that
+repeats measurements on dedicated machines. Bench Warrant brings the same discipline to any
+repository, as a single file you can run on your laptop.
+
+## Quick start
+
+Needs Python 3.9+ and git. Nothing to install.
+
+```sh
+git clone https://github.com/Dannyamah/benchwarrant && cd benchwarrant
+make demo        # 64 commits, one of them 25% slower: watch it get named (about 20 s)
+make demo-clear  # the same history with nothing planted: nobody gets blamed
+make test        # 29 behaviour tests, about a minute
+```
+
+No `make` (Windows)? `python tests/fixture.py demo-repo` builds the demo repository. Then run
+`python warrant.py bisect HEAD~63 HEAD --repo demo-repo -- python bench.py --sleep`.
+
+On your own project:
+
+```sh
+# Which commit between v2.3.0 and main made the test suite slower?
+python3 warrant.py bisect v2.3.0 main -- python3 -m pytest -q tests/test_api.py
+
+# Compiled project: build each commit first, then time the binary
+python3 warrant.py bisect v1.8 HEAD --build "make -j8" -- ./bin/server --selftest
+
+# The benchmark prints its own number? Compare that instead of wall time.
+python3 warrant.py bisect v1.8 HEAD --metric "p95_ms=([\d.]+)" -- ./bench.sh
+python3 warrant.py bisect v1.8 HEAD --metric "([\d.]+) req/s" --higher-is-better -- ./load.sh
+
+# A CI gate: exit 1 if this branch is more than 5% slower than main
+python3 warrant.py compare main HEAD --min-effect 5 -- python3 bench.py
+
+# How noisy is this benchmark on this machine? Tells you what --min-effect makes sense.
+python3 warrant.py noise HEAD -- python3 bench.py
+```
+
+The benchmark command runs from the same subfolder you start in, inside a throwaway checkout of
+each commit. **Your own working tree is never touched**, uncommitted edits included.
+
+## How it works
+
+1. **Every commit gets its own throwaway checkout** (`git worktree`), built once with
+   `--build`, warmed up with one untimed run, and removed when the investigation ends, even after
+   an error or Ctrl-C.
+2. **Commits are measured side by side.** Runs alternate between commits, and the order rotates
+   each round, so thermal drift and warming caches hit every side equally.
+3. **Every ruling is a confidence interval.** A bootstrap over the 20% trimmed mean (it ignores
+   the odd stalled run) gives the slowdown with a 95% interval. Measuring stops early only at
+   fixed checkpoints, and each look pays for itself with a wider interval, so the 95% stays honest
+   (see [DECISIONS.md](DECISIONS.md#3-stop-early-but-only-at-checkpoints-and-pay-for-every-look)).
+4. **First, prove there is a slowdown.** GOOD against BAD. If it is not beyond `--min-effect`
+   (3% by default), the answer is CLEAR or INCONCLUSIVE, and nobody gets bisected.
+5. **Each bisection step races three commits:** GOOD, the middle one and BAD. It moves only
+   after proving a slowdown in the half it keeps. A step that cannot prove one stops the search
+   instead of guessing.
+6. **The last suspect is confirmed against its own parent** before it is named. If two commits
+   each added a bit, or the slowdown crept in, you get INCONCLUSIVE and a short list of suspects.
+7. **Commits that cannot run are skipped**, like `git bisect skip`. If they leave a gap, the
+   suspects around the gap are reported instead of one being guessed.
+
+| Verdict | Means | Exit code |
+|---|---|---|
+| `GUILTY` | this commit is slower than its parent by more than `--min-effect`, with the interval | 0 |
+| `CLEAR` | no slowdown beyond `--min-effect` (bisect, compare) | 0 |
+| `SLOWER` | compare only: B is slower than A beyond `--min-effect`; fail your CI on it | 1 |
+| `INCONCLUSIVE` | the evidence cannot settle it: the remaining suspects, or the slowdown that cannot be ruled out | 2 |
+| error | unknown revision, benchmark failing at GOOD or BAD, not a git repository... | 3 |
+
+`--json` prints the same verdict for scripts: `verdict`, `culprit`, `change`, `interval`,
+`runs_each`, `suspects`, `runs` and `seconds`.
+
+## Evidence
+
+__EVIDENCE__
+
+Reproduce it: `make evaluate` (or `python3 tests/evaluate.py --trials 20`). It is seeded, and it
+uses `--metric` with planted noise so the results do not depend on the judge's machine.
+[`tests/evaluate.py`](tests/evaluate.py) shows exactly what the naive baseline does: time GOOD and
+BAD once, threshold halfway, `git bisect run`. Raw results: [`evidence/results.json`](evidence/results.json).
+
+**Tests.** `make test` runs 29 behaviour tests against the real CLI in real git repositories
+built by [`tests/fixture.py`](tests/fixture.py). Each one also checks that no worktree was left
+behind. They cover:
+
+- **Finding the culprit:** the planted culprit is named; right after GOOD and right at BAD;
+  higher-is-better metrics; real wall-clock timing.
+- **Not blaming the innocent:** no regression means nobody is blamed; two regressions never
+  blame an innocent commit.
+- **Commits that cannot run:** they are skipped, and a gap leaves two suspects instead of a guess.
+- **Statistics:** the interval brackets the truth, an outlier is ignored, and coverage keeps its promise.
+- **Hostile input:**
+  - an unknown revision, GOOD and BAD swapped or equal, not a repository
+  - a benchmark that crashes at GOOD, that does not exist, or that hangs (timeout)
+  - a `--metric` that never matches, or finds zero or a negative number
+  - 12 KB of binary garbage on stdout
+  - a failing `--build`, running from a subfolder, a dirty checkout, and seven kinds of bad option
+
+## The one rule
+
+Sprint: at most 300 lines, standard library only. The judges' own counter:
+
+```
+$ python3 sprint_count.py .
+   __LINES__  warrant.py
+   __LINES__  TOTAL of 300: inside the limit
+        3 test file(s) not counted
+```
+
+The only imports are `argparse json os random re shutil statistics subprocess sys tempfile time`.
+There is no requirements file, nothing copied from libraries, and no packed lines. Tests, the
+fixture and the evaluation harness live in `tests/`, which the rules leave free.
+
+## Limits
+
+What Bench Warrant does not do, or does only roughly:
+
+- **It needs a benchmark that runs from the commit's own files.** If your benchmark script is
+  newer than GOOD, pass it by absolute path from outside the repository.
+- **First-parent history only.** On a merge-heavy history it names the merge that brought the
+  slowdown in; run it again inside that branch to go further ([why](DECISIONS.md#8-first-parent-history-only)).
+- **One slowdown at a time.** With two separate regressions it names one of them, or says
+  INCONCLUSIVE. It never names an innocent commit in our tests. After fixing the first, run it again.
+- **Slowdowns that creep in** a little per commit have no single culprit. You will get
+  INCONCLUSIVE with the suspect range, which is the truth.
+- **Small slowdowns on noisy machines cost many runs, or end INCONCLUSIVE.** In the evaluation,
+  +5% under ±5% noise is beyond the default budget of 30 runs per side. Raise `--max-runs`,
+  quiet the machine, or check `noise` first.
+- **Wall time includes process start-up.** A 25% slowdown in a 20 ms benchmark shows up as about
+  9% once Python's start-up is included. For tiny benchmarks, have them print their own number and
+  use `--metric`.
+- **The intervals are bootstrap intervals.** With the 8-run minimum they are approximate. The
+  evaluation measures their coverage instead of assuming it, and a test checks it.
+- **A timeout kills the benchmark, but not processes it started in the background.**
+- **Cost.** Each step runs three commits, so a 64-commit bisect takes roughly 150 to 300
+  benchmark runs. Thoroughness costs time; a wrong answer would cost more.
+
+## For the judges
+
+| Criterion | Where to look |
+|---|---|
+| Functionality | `make demo`, `make demo-clear`, `make test`; the hostile-input tests in `tests/test_warrant.py` |
+| Discipline mastery (Sprint) | The counter output above; one file, standard library only, no packed lines; every line does work |
+| Code quality | [`warrant.py`](warrant.py) top to bottom: 20 small functions, and comments that say why |
+| Innovation | Statistically honest bisection: three-way races, paid-for early stopping, and INCONCLUSIVE as a verdict. [DECISIONS.md](DECISIONS.md) explains each choice |
+
+## How AI was used
+
+Built with Claude Code (Anthropic) as pair programmer. The research, lane choice and idea
+selection were done with Claude; Claude wrote the code, tests and docs under my direction.
+Every design decision is recorded in [DECISIONS.md](DECISIONS.md), and I reviewed each one.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
