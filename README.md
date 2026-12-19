@@ -18,7 +18,17 @@ GUILTY  24b476a cache: switch serializer to json for portability (#41)
 evidence: 268 benchmark runs in 16.7s
 ```
 
-__HEADLINE__
+In 300 seeded trials against the usual `git bisect run` recipe ([how we measured](#evidence)):
+
+| | Bench Warrant | naive `git bisect run` |
+|---|---|---|
+| **Innocent commits accused** | **0 / 300** | 164 / 300 |
+| Right commit named (240 planted slowdowns) | **163 / 240** | 136 / 240 |
+| Blamed somebody when nothing changed | **0 / 60** | 60 / 60 |
+| 95% interval contains the true slowdown | 160 / 163 (98%) | no interval |
+
+When the evidence is not there, it says INCONCLUSIVE and tells you why, instead of sending you
+to read an innocent diff.
 
 ## Why
 
@@ -104,7 +114,47 @@ each commit. **Your own working tree is never touched**, uncommitted edits inclu
 
 ## Evidence
 
-__EVIDENCE__
+`tests/evaluate.py` builds 300 fresh 64-commit repositories. In each one a slowdown of 0%, 5%, 10%,
+25% or 50% sits at a random commit, under benchmark noise of ±2%, ±5% or ±10% per run, with 20
+trials per cell. It asks two detectives to find it:
+
+- **Bench Warrant**: `warrant.py bisect`, default settings.
+- **Naive**: the usual recipe. Time GOOD and BAD once each, put the threshold halfway between
+  them, and let `git bisect run` judge each commit by a single run.
+
+"Right" means naming the planted commit, or blaming nobody when nothing was planted. "Wrong"
+means naming any other commit. "Abstained" means INCONCLUSIVE.
+
+| planted slowdown | noise | Bench Warrant: right / wrong / abstained | naive bisect: right / wrong | runs (warrant / naive) |
+|---|---|---|---|---|
+| none (0%) | ±2% | 20 / **0** / 0 | 0 / **20** | 22 / 8 |
+| none (0%) | ±5% | 12 / **0** / 8 | 0 / **20** | 46 / 8 |
+| none (0%) | ±10% | 3 / **0** / 17 | 0 / **20** | 61 / 8 |
+| +5% | ±2% | 4 / **0** / 16 | 9 / **11** | 207 / 8 |
+| +5% | ±5% | 0 / **0** / 20 | 1 / **19** | 66 / 8 |
+| +5% | ±10% | 0 / **0** / 20 | 1 / **19** | 60 / 8 |
+| +10% | ±2% | 20 / **0** / 0 | 19 / **1** | 175 / 8 |
+| +10% | ±5% | 19 / **0** / 1 | 5 / **15** | 280 / 8 |
+| +10% | ±10% | 0 / **0** / 20 | 1 / **19** | 107 / 8 |
+| +25% | ±2% | 20 / **0** / 0 | 20 / **0** | 176 / 8 |
+| +25% | ±5% | 20 / **0** / 0 | 17 / **3** | 176 / 8 |
+| +25% | ±10% | 20 / **0** / 0 | 8 / **12** | 196 / 8 |
+| +50% | ±2% | 20 / **0** / 0 | 20 / **0** | 176 / 8 |
+| +50% | ±5% | 20 / **0** / 0 | 20 / **0** | 176 / 8 |
+| +50% | ±10% | 20 / **0** / 0 | 15 / **5** | 175 / 8 |
+
+What the table says, including what does not flatter us:
+
+- **Bench Warrant never accused an innocent commit.** Naive bisect did 164 times out of 300.
+  When nothing changed at all, naive bisect still named a culprit in all 60 trials.
+- **It names the right commit more often than naive bisect** (163 against 136), even though
+  naive bisect always names somebody.
+- **Its price is runs and caution.** A median of 176 benchmark runs against naive's 8.
+  +5% slowdowns under ±5% or ±10% noise, and +10% under ±10% noise, end INCONCLUSIVE within the
+  default budget of 30 runs per side. Naive bisect "solves" those cells too, by naming the
+  wrong commit 19 times out of 20.
+- **The intervals keep their promise:** of the 163 culprits named, the reported 95% interval
+  contained the true slowdown 160 times (98%).
 
 Reproduce it: `make evaluate` (or `python3 tests/evaluate.py --trials 20`). It is seeded, and it
 uses `--metric` with planted noise so the results do not depend on the judge's machine.
@@ -134,8 +184,8 @@ Sprint: at most 300 lines, standard library only. The judges' own counter:
 
 ```
 $ python3 sprint_count.py .
-   __LINES__  warrant.py
-   __LINES__  TOTAL of 300: inside the limit
+   247  warrant.py
+   247  TOTAL of 300: inside the limit
         3 test file(s) not counted
 ```
 
