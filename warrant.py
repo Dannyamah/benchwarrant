@@ -114,8 +114,8 @@ class Bench:
         except (AttributeError, ValueError):  # no match, or the match is not a number
             self.last_error = f"--metric {self.opts.metric!r} found no number in the output"
             return None
-        if value <= 0:  # ratios of medians only make sense for positive quantities
-            self.last_error = f"--metric found {value}; it must be positive"
+        if not 0 < value < float("inf"):  # ratios only make sense for positive, finite numbers (and not nan)
+            self.last_error = f"--metric found {value}; it must be a positive, finite number"
             return None
         return 1 / value if self.opts.higher_is_better else value
 

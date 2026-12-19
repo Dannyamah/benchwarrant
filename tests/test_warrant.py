@@ -9,10 +9,11 @@ import json
 import os
 import random
 import shutil
-import statistics
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,6 +24,12 @@ import fixture  # noqa: E402
 import warrant  # noqa: E402
 
 METRIC = ["--metric", r"score: ([\d.]+)"]
+
+
+def worktrees(repo):
+    """The worktrees git knows about: just the main checkout, unless something was left behind."""
+    out = subprocess.run(["git", "-C", repo, "worktree", "list"], capture_output=True, text=True).stdout
+    return out.strip().splitlines()
 BENCH = ["--", sys.executable, "bench.py"]
 
 
@@ -45,9 +52,8 @@ class Case(unittest.TestCase):
         argv = [sys.executable, WARRANT, *args[:cut], "--json", "--quiet", *args[cut:]]
         done = subprocess.run(argv, cwd=repo, capture_output=True, text=True, timeout=600)
         out = json.loads(done.stdout) if done.stdout.strip().startswith("{") else None
-        trees = subprocess.run(["git", "-C", repo, "worktree", "list"], capture_output=True, text=True)
-        if trees.returncode == 0:  # inside a repository: nothing may be left behind
-            self.assertEqual(len(trees.stdout.strip().splitlines()), 1, "worktree left behind:\n" + trees.stdout)
+        trees = worktrees(repo)  # empty outside a repository
+        self.assertLessEqual(len(trees), 1, "worktree left behind: %s" % trees)
         return done.returncode, out, done.stderr
 
 
@@ -197,12 +203,29 @@ class HostileInput(Case):
         self.assertEqual(code, 3)
         self.assertIn("found no number", err)
 
-    def test_metric_that_is_zero_or_negative(self):
+    def test_metric_that_is_zero_negative_infinite_or_nan(self):
         repo, revs = self.repo(slowdown=0.25)
-        code, _, err = self.warrant(repo, "compare", revs[0], revs[-1], "--metric", r"(-?\d)\.", "--",
-                                    sys.executable, "-c", "print('-3.0 and 0.0')")
-        self.assertEqual(code, 3)
-        self.assertIn("must be positive", err)
+        for printed in ("-3.0", "0.0", "inf", "nan", "1e999"):
+            with self.subTest(printed=printed):
+                code, _, err = self.warrant(repo, "compare", revs[0], revs[-1], "--metric", r"value=(\S+)", "--",
+                                            sys.executable, "-c", f"print('value={printed}')")
+                self.assertEqual(code, 3)
+                self.assertIn("must be a positive, finite number", err)
+
+    @unittest.skipIf(os.name == "nt", "Windows has no SIGINT to send to a child process")
+    def test_ctrl_c_cleans_up_every_worktree(self):
+        repo, revs = self.repo(slowdown=0.25)
+        proc = subprocess.Popen([sys.executable, WARRANT, "bisect", revs[0], revs[-1], "--", sys.executable,
+                                 "-c", "import time; time.sleep(0.2)"], cwd=repo, stderr=subprocess.PIPE, text=True)
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and len(worktrees(repo)) < 3:  # mid-investigation: GOOD and BAD out
+            time.sleep(0.1)
+        self.assertEqual(len(worktrees(repo)), 3, "never got going")
+        proc.send_signal(signal.SIGINT)
+        _, err = proc.communicate(timeout=60)
+        self.assertEqual(proc.returncode, 130)
+        self.assertIn("interrupted", err)
+        self.assertEqual(len(worktrees(repo)), 1)
 
     def test_binary_garbage_output_does_not_crash(self):
         repo, revs = self.repo(slowdown=0.25)
