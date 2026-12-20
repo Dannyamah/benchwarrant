@@ -81,5 +81,13 @@ sent SIGTERM at random moments found 6 leftover worktrees in 60 kills, from thre
 
 The fix: record the path first, hold Ctrl-C and SIGTERM for the moment git takes to add a
 worktree (`pthread_sigmask`; they take effect once it is done), and ignore further signals
-during cleanup, since the program is exiting anyway. After the fix: 0 leftovers in 300 random kills. Windows
-has no signal mask, so the middle fix does not apply there.
+during cleanup, since the program is exiting anyway. After the fix: 0 leftovers in 400 random kills.
+Windows has no signal mask, so the middle fix is skipped there. The first version of this fix
+used `signal.SIG_BLOCK` unguarded and crashed on Windows; the CI matrix caught it.
+
+## 10. The "nothing planted" demo uses a 5% bar, and says so
+
+`make demo-clear` times commits that are all the same speed, with 3% noise. With the default 3%
+bar, 1 run in 13 said INCONCLUSIVE ("a +3.3% slowdown cannot be ruled out"). That answer is
+honest, but it is not what the demo is meant to show. The demo now passes `--min-effect 5
+--max-runs 60` on its visible command line, and said CLEAR in 20 runs out of 20.

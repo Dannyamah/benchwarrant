@@ -13,7 +13,7 @@ demo:
 # The same repository with nothing planted: the right answer is to blame nobody.
 demo-clear:
 	@$(PY) tests/fixture.py "$(DEMO)/repo" --commits 64 --slowdown 0 --noise 3 --base 50
-	$(PY) warrant.py bisect HEAD~63 HEAD --repo "$(DEMO)/repo" -- $(PY) bench.py --sleep; echo "exit code $$?"
+	$(PY) warrant.py bisect HEAD~63 HEAD --min-effect 5 --max-runs 60 --repo "$(DEMO)/repo" -- $(PY) bench.py --sleep; echo "exit code $$?"
 	@rm -rf "$(DEMO)"
 
 test:

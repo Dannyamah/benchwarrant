@@ -79,12 +79,12 @@ class Bench:
             path = os.path.join(self.tmp, sha[:12])
             self.trees.append(path)
             # a signal mid-add leaves a locked, half-made tree that no cleanup can find, so hold it until git is done
-            hold = getattr(signal, "pthread_sigmask", lambda *_: None)  # no signal mask on Windows
-            hold(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
+            mask = getattr(signal, "pthread_sigmask", None)  # Windows has no signal mask
+            mask and mask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
             try:
                 git(self.repo, "worktree", "add", "--detach", path, sha)
             finally:
-                hold(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
+                mask and mask(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
             work = os.path.join(path, self.prefix)
             ok = os.path.isdir(work) and (not self.opts.build or self.run(self.opts.build, work) is not None)
             ok = ok and all(self.run(self.cmd, work) is not None for _ in range(self.opts.warmup))
