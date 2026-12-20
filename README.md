@@ -8,29 +8,32 @@
 `make demo`: a 64-commit history where commit #41 made the benchmark 25% slower, timed for real:
 
 ```
-$ python3 warrant.py bisect HEAD~63 HEAD -- python3 bench.py --sleep
-suspects: 63 commits after 75b7f80 api: add pagination to /orders (#1)
-good -> bad: +11.9% (+9.2% to +15.9%, 8 runs each)
-step 1 of ~6: ba87eae perf: tune connection pool (#32)
-    good -> it -2.1% (-8.3% to +3.9%, 8 runs each), it -> bad +14.4% (+8.5% to +18.9%, 8 runs each) = fast
-step 2 of ~6: 6e84056 docs: clarify retry semantics (#48)
-    good -> it +10.8% (+6.5% to +18.0%, 8 runs each), it -> bad +1.3% (-3.8% to +4.9%, 8 runs each) = slow
-step 3 of ~6: 481b4b0 fix: off-by-one in invoice totals (#40)
-    good -> it -5.7% (-10.4% to +0.3%, 8 runs each), it -> bad +19.6% (+15.8% to +24.7%, 8 runs each) = fast
-step 4 of ~6: 773249a perf: tune connection pool (#44)
-    good -> it +9.8% (+3.8% to +16.0%, 8 runs each), it -> bad +2.3% (-4.4% to +8.6%, 8 runs each) = slow
-step 5 of ~6: a7f38b9 feat: export orders as CSV (#42)
-    good -> it +11.8% (+6.7% to +16.3%, 8 runs each), it -> bad -3.0% (-7.1% to +2.2%, 8 runs each) = slow
-step 6 of ~6: f1ee71c cache: switch serializer to json for portability (#41)
-    good -> it +8.7% (+4.2% to +13.5%, 8 runs each), it -> bad +1.3% (-3.2% to +5.8%, 8 runs each) = slow
-parent -> suspect: +16.8% (+9.6% to +23.9%, 8 runs each)
-GUILTY  f1ee71c cache: switch serializer to json for portability (#41)
-  +16.8% (+9.6% to +23.9%, 8 runs each) against its parent
-evidence: 176 benchmark runs in 20.5s
+$ make demo
+built demo-repo: 64 commits, +25.0% planted at commit 41, noise 3.0%
+python3 warrant.py bisect HEAD~63 HEAD --repo demo-repo -- python3 bench.py --sleep; echo "exit code $?"
+suspects: 63 commits after b9912da api: add pagination to /orders (#1)
+good -> bad: +16.4% (+12.5% to +30.6%, 8 runs each)
+step 1 of ~6: 0ebd9d9 perf: tune connection pool (#32)
+    good -> it -0.6% (-5.2% to +3.6%, 8 runs each), it -> bad +15.7% (+12.6% to +20.0%, 8 runs each) = fast
+step 2 of ~6: d8a8d4c docs: clarify retry semantics (#48)
+    good -> it +12.8% (+7.6% to +18.8%, 8 runs each), it -> bad +0.6% (-3.3% to +3.3%, 8 runs each) = slow
+step 3 of ~6: 72e9e0e fix: off-by-one in invoice totals (#40)
+    good -> it -0.1% (-5.6% to +4.8%, 8 runs each), it -> bad +13.8% (+5.4% to +19.1%, 8 runs each) = fast
+step 4 of ~6: 2256486 perf: tune connection pool (#44)
+    good -> it +11.4% (+7.4% to +17.0%, 8 runs each), it -> bad +1.3% (-3.3% to +5.3%, 8 runs each) = slow
+step 5 of ~6: 009852c feat: export orders as CSV (#42)
+    good -> it +13.4% (+8.3% to +19.0%, 8 runs each), it -> bad +0.1% (-2.7% to +3.7%, 8 runs each) = slow
+step 6 of ~6: 88d6b6e cache: switch serializer to json for portability (#41)
+    good -> it +11.0% (+5.8% to +17.2%, 8 runs each), it -> bad +0.8% (-3.6% to +6.3%, 8 runs each) = slow
+parent -> suspect: +17.3% (+11.8% to +21.7%, 8 runs each)
+GUILTY  88d6b6e cache: switch serializer to json for portability (#41)
+  +17.3% (+11.8% to +21.7%, 8 runs each) against its parent
+evidence: 176 benchmark runs in 19.5s
+exit code 0
 ```
 
 Every step shows its evidence: "it" is the middle commit, raced against GOOD and BAD. The 25%
-shows up as about 12 to 17% because the wall time includes Python starting up.
+shows up as about 11 to 17% because the wall time includes Python starting up.
 
 In 300 seeded trials against the usual `git bisect run` recipe ([how we measured](#evidence)):
 
@@ -66,10 +69,10 @@ Needs Python 3.9+ and git. Nothing to install.
 git clone https://github.com/Dannyamah/benchwarrant && cd benchwarrant
 make demo        # 64 commits, one of them 25% slower: watch it get named (about 20 s)
 make demo-clear  # the same history with nothing planted: nobody gets blamed
-make test        # 30 behaviour tests, about a minute
+make test        # 32 behaviour tests, about a minute and a half
 ```
 
-No `make` (Windows)? `python tests/fixture.py demo-repo --base 50` builds the demo repository. Then run
+No `make` (Windows)? `python tests/fixture.py demo-repo --noise 3 --base 50` builds the demo repository. Then run
 `python warrant.py bisect HEAD~63 HEAD --repo demo-repo -- python bench.py --sleep`.
 
 On your own project:
@@ -124,8 +127,8 @@ each commit. **Your own working tree is never touched**, uncommitted edits inclu
 | `INCONCLUSIVE` | the evidence cannot settle it: the remaining suspects, or the slowdown that cannot be ruled out | 2 |
 | error | unknown revision, benchmark failing at GOOD or BAD, not a git repository... | 3 |
 
-`--json` prints the same verdict for scripts: `verdict`, `culprit`, `change`, `interval`,
-`runs_each`, `suspects`, `runs` and `seconds`.
+`--json` prints the same verdict for scripts: `verdict`, `summary`, `culprit` and `subject`, `suspects`,
+`change`, `interval`, `runs_each`, `noise` (for `noise`), `runs` and `seconds`.
 
 ## Evidence
 
@@ -188,14 +191,14 @@ uses `--metric` with planted noise so the results do not depend on the judge's m
 [`tests/evaluate.py`](tests/evaluate.py) shows exactly what the naive baseline does: time GOOD and
 BAD once, threshold halfway, `git bisect run`. Raw results: [`evidence/results.json`](evidence/results.json).
 
-**Tests.** `make test` runs 30 behaviour tests against the real CLI in real git repositories
+**Tests.** `make test` runs 32 behaviour tests against the real CLI in real git repositories
 built by [`tests/fixture.py`](tests/fixture.py). Each one also checks that no worktree was left
 behind. They cover:
 
 - **Finding the culprit:** the planted culprit is named; right after GOOD and right at BAD;
   higher-is-better metrics; real wall-clock timing.
 - **Not blaming the innocent:** no regression means nobody is blamed; two regressions never
-  blame an innocent commit.
+  blame an innocent commit; a slowdown that creeps in over three commits names nobody.
 - **Commits that cannot run:** they are skipped, and a gap leaves two suspects instead of a guess.
 - **Statistics:** the interval brackets the truth, an outlier is ignored, and coverage keeps its promise.
 - **Hostile input:**
@@ -204,7 +207,8 @@ behind. They cover:
   - a `--metric` that never matches, or finds zero, a negative number, `inf` or `nan`
   - 12 KB of binary garbage on stdout
   - a failing `--build`, running from a subfolder, a dirty checkout, and seven kinds of bad option
-  - Ctrl-C or a SIGTERM (a cancelled CI job) in the middle of an investigation: every worktree is still removed
+  - Ctrl-C or a SIGTERM (a cancelled CI job) in the middle of an investigation, and 25 kills at random
+    moments: every worktree is still removed ([why that needed care](DECISIONS.md#9-a-kill-at-the-wrong-moment-must-not-leave-a-worktree-behind))
 
 CI runs them on Linux, macOS and Windows with Python 3.10 and the latest 3.x. Python 3.9 is
 tested locally (3.9.6 on macOS); hosted runners no longer offer it. CI also runs the judges'
@@ -236,7 +240,7 @@ What Bench Warrant does not do, or does only roughly:
 - **One slowdown at a time.** With two separate regressions it names one of them, or says
   INCONCLUSIVE. It never names an innocent commit in our tests. After fixing the first, run it again.
 - **Slowdowns that creep in** a little per commit have no single culprit. You will get
-  INCONCLUSIVE with the suspect range, which is the truth.
+  INCONCLUSIVE with the suspects, which is the truth (a test plants three +2% steps to check this).
 - **Small slowdowns on noisy machines cost many runs, or end INCONCLUSIVE.** In the evaluation,
   +5% under ±5% noise is beyond the default budget of 30 runs per side. Raise `--max-runs`,
   quiet the machine, or check `noise` first.
@@ -255,7 +259,7 @@ What Bench Warrant does not do, or does only roughly:
 |---|---|
 | Functionality | `make demo`, `make demo-clear`, `make test`; the hostile-input tests in `tests/test_warrant.py`; a real Pygments regression found ([evidence/REAL_WORLD.md](evidence/REAL_WORLD.md)) |
 | Discipline mastery (Sprint) | The counter output above; one file, standard library only, no packed lines; every line does work |
-| Code quality | [`warrant.py`](warrant.py) top to bottom: 20 small functions, and comments that say why |
+| Code quality | [`warrant.py`](warrant.py) top to bottom: 21 small functions, and comments that say why |
 | Innovation | Statistically honest bisection: three-way races, paid-for early stopping, and INCONCLUSIVE as a verdict. [DECISIONS.md](DECISIONS.md) explains each choice |
 
 ## How AI was used

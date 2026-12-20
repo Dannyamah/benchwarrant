@@ -41,6 +41,13 @@ def git(repo, *args):
     return done.stdout.strip()
 
 
+def hold_signals(hold):
+    """Hold Ctrl-C and kill back (True) or let them through (False); held ones arrive on release.
+    Windows has no signal mask, so there this does nothing."""
+    if hasattr(signal, "pthread_sigmask"):
+        signal.pthread_sigmask(signal.SIG_BLOCK if hold else signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
+
+
 def typical(samples):
     """20% trimmed mean: ignores the odd run stalled by a background job, like a median does,
     but wastes far less of the data, so rulings need fewer runs."""
@@ -78,13 +85,11 @@ class Bench:
         if sha not in self.ready:
             path = os.path.join(self.tmp, sha[:12])
             self.trees.append(path)
-            # a signal mid-add leaves a locked, half-made tree that no cleanup can find, so hold it until git is done
-            mask = getattr(signal, "pthread_sigmask", None)  # Windows has no signal mask
-            mask and mask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
+            hold_signals(True)  # git stopped halfway leaves a locked, half-made tree that no cleanup can find
             try:
                 git(self.repo, "worktree", "add", "--detach", path, sha)
             finally:
-                mask and mask(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
+                hold_signals(False)
             work = os.path.join(path, self.prefix)
             ok = os.path.isdir(work) and (not self.opts.build or self.run(self.opts.build, work) is not None)
             ok = ok and all(self.run(self.cmd, work) is not None for _ in range(self.opts.warmup))
@@ -249,17 +254,18 @@ def bisect(bench, good, bad, log):
         else:
             lo, hi = (lo, mid) if r["ruling"] == "slow" else (mid, hi)
     suspects = commits[lo + 1:hi + 1]
+    names = [bench.name(c) for c in suspects]
+    narrowed = f"{len(suspects)} commits, not one"
     if len(suspects) == 1:  # one suspect left: confirm it against its own parent before naming it
         arrest = bench.must(bench.duel([commits[lo], commits[hi]], slowdown_test(opts.min_effect)))
         log(f"parent -> suspect: {describe(arrest)}")
         if arrest["ruling"] == "slower":
-            return {"verdict": "guilty", "culprit": commits[hi], "subject": bench.name(commits[hi]),
-                    "summary": f"GUILTY  {bench.name(commits[hi])}\n  {describe(arrest)} against its parent",
-                    **evidence(arrest)}
-    names = [bench.name(c) for c in suspects]
+            return {"verdict": "guilty", "culprit": commits[hi], "subject": names[0],
+                    "summary": f"GUILTY  {names[0]}\n  {describe(arrest)} against its parent", **evidence(arrest)}
+        narrowed = f"one commit, which did not prove slower than its parent ({describe(arrest)})"
     shown = "\n".join(f"  {n}" for n in names[:10]) + (f"\n  ... and {len(names) - 10} more" if len(names) > 10 else "")
     summary = (f"INCONCLUSIVE  the slowdown is real ({describe(confirm)}) but the evidence narrows it to "
-               f"{len(suspects)} commits, not one. Suspects:\n{shown}")
+               f"{narrowed}. Suspects:\n{shown}")
     return {"verdict": "inconclusive", "suspects": names, "summary": summary, **evidence(confirm)}
 
 
@@ -292,7 +298,7 @@ def parse(argv):
     if not 3 <= opts.min_runs <= opts.max_runs:
         p.error("need 3 <= --min-runs <= --max-runs")
     if not 0.5 < opts.confidence < 1 or min(opts.min_effect, opts.warmup) < 0 or opts.timeout <= 0:
-        p.error("--confidence must be between 0.5 and 1; --min-effect, --warmup and --timeout must be positive")
+        p.error("--confidence must be between 0.5 and 1, --min-effect and --warmup at least 0, --timeout above 0")
     if opts.higher_is_better and not opts.metric:
         p.error("--higher-is-better only applies with --metric")
     try:
@@ -318,10 +324,7 @@ def main(argv=None):
                 raise WarrantError(f"unknown revision {rev!r}") from None
         bench = Bench(repo, cmd, opts)
         result = {"bisect": bisect, "compare": compare, "noise": noise}[opts.command](bench, *revs, log)
-    except WarrantError as exc:
-        print(f"warrant: {exc}", file=sys.stderr)
-        return 3
-    except OSError as exc:  # git itself is missing, or the temp folder cannot be made
+    except (WarrantError, OSError) as exc:  # OSError: git itself is missing, or no temp folder can be made
         print(f"warrant: {exc}", file=sys.stderr)
         return 3
     except KeyboardInterrupt:

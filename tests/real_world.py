@@ -18,6 +18,7 @@ each commit it checks.
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -38,7 +39,14 @@ def main():
     p.add_argument("--clone-into", help="reuse or create a Pygments clone here")
     a = p.parse_args()
     work = tempfile.mkdtemp(prefix="warrant-real-")
-    repo = a.clone_into or os.path.join(work, "pygments")
+    try:
+        return replay(a.clone_into or os.path.join(work, "pygments"), work)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)  # the benchmark, and the clone unless --clone-into kept it
+
+
+def replay(repo, work):
+    """Find the culprit with git log -S and with Bench Warrant; 0 if they agree."""
     if not os.path.isdir(os.path.join(repo, ".git")):
         subprocess.run(["git", "clone", "-q", "https://github.com/pygments/pygments.git", repo], check=True)
     bench = os.path.join(work, "bench_markdown.py")

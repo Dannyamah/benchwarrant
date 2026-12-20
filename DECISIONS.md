@@ -84,6 +84,7 @@ worktree (`pthread_sigmask`; they take effect once it is done), and ignore furth
 during cleanup, since the program is exiting anyway. After the fix: 0 leftovers in 400 random kills.
 Windows has no signal mask, so the middle fix is skipped there. The first version of this fix
 used `signal.SIG_BLOCK` unguarded and crashed on Windows; the CI matrix caught it.
+A test now kills an investigation at 25 random moments and checks that nothing is left behind.
 
 ## 10. The "nothing planted" demo uses a 5% bar, and says so
 

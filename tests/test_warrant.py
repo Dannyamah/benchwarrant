@@ -24,13 +24,13 @@ import fixture  # noqa: E402
 import warrant  # noqa: E402
 
 METRIC = ["--metric", r"score: ([\d.]+)"]
+BENCH = ["--", sys.executable, "bench.py"]
 
 
 def worktrees(repo):
     """The worktrees git knows about: just the main checkout, unless something was left behind."""
     out = subprocess.run(["git", "-C", repo, "worktree", "list"], capture_output=True, text=True).stdout
     return out.strip().splitlines()
-BENCH = ["--", sys.executable, "bench.py"]
 
 
 class Case(unittest.TestCase):
@@ -110,12 +110,12 @@ class Bisect(Case):
                 shutil.rmtree(os.path.join(self.dir, "repo"), ignore_errors=True)
                 repo, revs = self.repo(slowdown=0.3, culprit=culprit)
                 code, out, _ = self.warrant(repo, "bisect", revs[0], revs[-1], *METRIC, *BENCH)
-                self.assertEqual((out["verdict"], out["culprit"]), ("guilty", revs[culprit - 1]))
+                self.assertEqual((code, out["verdict"], out["culprit"]), (0, "guilty", revs[culprit - 1]))
 
     def test_commits_that_cannot_run_are_skipped(self):
         repo, revs = self.repo(slowdown=0.25, broken={8, 9, 13})
         code, out, _ = self.warrant(repo, "bisect", revs[0], revs[-1], *METRIC, *BENCH)
-        self.assertEqual((out["verdict"], out["culprit"]), ("guilty", revs[10]))
+        self.assertEqual((code, out["verdict"], out["culprit"]), (0, "guilty", revs[10]))
 
     def test_unrunnable_neighbour_leaves_two_suspects_instead_of_a_guess(self):
         repo, revs = self.repo(slowdown=0.25, broken={10})  # commit 10, just before the culprit
@@ -131,16 +131,23 @@ class Bisect(Case):
         else:
             self.assertEqual(out["verdict"], "inconclusive")
 
+    def test_slowdown_that_creeps_in_has_no_single_culprit(self):
+        repo, revs = self.repo(slowdown=0.02, culprit=9, extra={10: 1.02, 11: 1.02}, noise=0.002)  # 3 steps of +2%
+        code, out, _ = self.warrant(repo, "bisect", revs[0], revs[-1], *METRIC, *BENCH)
+        self.assertEqual((code, out["verdict"]), (2, "inconclusive"))  # +6% overall, but no commit is +3% alone
+        self.assertEqual(len(out["suspects"]), 1)
+        self.assertIn(out["suspects"][0].split()[0], {revs[k][:7] for k in (8, 9, 10)})
+
     def test_higher_is_better_metric(self):
         repo, revs = self.repo(slowdown=0.25)  # rps falls when the cost rises
         code, out, _ = self.warrant(repo, "bisect", revs[0], revs[-1], "--metric", r"rps: ([\d.]+)",
                                     "--higher-is-better", *BENCH)
-        self.assertEqual((out["verdict"], out["culprit"]), ("guilty", revs[10]))
+        self.assertEqual((code, out["verdict"], out["culprit"]), (0, "guilty", revs[10]))
 
     def test_wall_clock_timing(self):
         repo, revs = self.repo(slowdown=1.0, commits=8, culprit=5, base=60.0)
         code, out, _ = self.warrant(repo, "bisect", revs[0], revs[-1], *BENCH, "--sleep")
-        self.assertEqual((out["verdict"], out["culprit"]), ("guilty", revs[4]))
+        self.assertEqual((code, out["verdict"], out["culprit"]), (0, "guilty", revs[4]))
 
 
 class CompareAndNoise(Case):
@@ -178,6 +185,7 @@ class HostileInput(Case):
         repo, revs = self.repo(slowdown=0.25)
         code, _, err = self.warrant(repo, "bisect", revs[3], revs[3], *BENCH)
         self.assertEqual(code, 3)
+        self.assertIn("GOOD must be an older commit", err)
 
     def test_not_a_git_repository(self):
         code, _, err = self.warrant(self.dir, "noise", "HEAD", *BENCH)
@@ -230,6 +238,18 @@ class HostileInput(Case):
                 self.assertIn(said, err)
                 self.assertEqual(len(worktrees(repo)), 1)
 
+    @unittest.skipIf(os.name == "nt", "Windows has no SIGTERM to send to a child process")
+    def test_killed_at_any_moment_leaves_no_worktree(self):
+        repo, revs = self.repo(slowdown=0.25)  # before the fix, about 1 kill in 10 left a worktree behind
+        timing = random.Random(1)
+        for k in range(25):
+            proc = subprocess.Popen([sys.executable, WARRANT, "bisect", revs[0], revs[-1], "--", sys.executable,
+                                     "-c", "pass"], cwd=repo, stderr=subprocess.DEVNULL)
+            time.sleep(timing.uniform(0.05, 0.6))  # setting up, adding worktrees, timing, or cleaning up
+            proc.terminate()
+            proc.wait(timeout=60)
+            self.assertEqual(worktrees(repo)[1:], [], f"kill {k} left a worktree")
+
     def test_binary_garbage_output_does_not_crash(self):
         repo, revs = self.repo(slowdown=0.25)
         noise = "import sys; sys.stdout.buffer.write(bytes(range(256)) * 50)"
@@ -251,12 +271,13 @@ class HostileInput(Case):
         self.assertEqual((code, out["verdict"]), (0, "clear"))
         code, _, err = self.warrant(repo, "compare", revs[0], revs[-1], "--build", "exit 7", *BENCH)
         self.assertEqual(code, 3)
+        self.assertIn("exit status 7", err)
 
     def test_runs_from_a_subfolder_of_the_repository(self):
         repo, revs = self.repo(slowdown=0.25)  # the fixture tracks a docs/ folder in every commit
         code, out, _ = self.warrant(os.path.join(repo, "docs"), "compare", revs[0], revs[-1], *METRIC, "--",
                                     sys.executable, os.path.join("..", "bench.py"))
-        self.assertEqual(out["verdict"], "slower")
+        self.assertEqual((code, out["verdict"]), (1, "slower"))
 
     def test_dirty_checkout_is_left_untouched(self):
         repo, revs = self.repo(slowdown=0.25)
