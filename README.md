@@ -9,7 +9,7 @@
 
 ```
 $ make demo
-built demo-repo: 64 commits, +25.0% planted at commit 41, noise 3.0%
+built demo-repo: 64 commits, +25% planted at commit 41, noise 3%
 python3 warrant.py bisect HEAD~63 HEAD --repo demo-repo -- python3 bench.py --sleep; echo "exit code $?"
 suspects: 63 commits after b9912da api: add pagination to /orders (#1)
 good -> bad: +16.4% (+12.5% to +30.6%, 8 runs each)

@@ -79,4 +79,5 @@ if __name__ == "__main__":
     p.add_argument("--base", type=float, default=20, help="milliseconds of work per run with --sleep")
     a = p.parse_args()
     build(a.dir, a.commits, a.culprit, a.slowdown / 100, a.noise / 100, base=a.base)
-    print(f"built {a.dir}: {a.commits} commits, +{a.slowdown}% planted at commit {a.culprit}, noise {a.noise}%")
+    planted = f"+{a.slowdown:g}% planted at commit {a.culprit}" if a.slowdown else "nothing planted"
+    print(f"built {a.dir}: {a.commits} commits, {planted}, noise {a.noise:g}%")
