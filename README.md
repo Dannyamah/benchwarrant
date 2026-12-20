@@ -3,7 +3,7 @@
 [![ci](https://github.com/Dannyamah/benchwarrant/actions/workflows/ci.yml/badge.svg)](https://github.com/Dannyamah/benchwarrant/actions/workflows/ci.yml)
 
 **Finds the commit that made your code slower, and won't accuse anyone without evidence.**
-249 lines of standard-library Python, one file. Code Olympics Winter 2026, **Sprint** discipline.
+256 lines of standard-library Python, one file. Code Olympics Winter 2026, **Sprint** discipline.
 
 `make demo`: a 64-commit history where commit #41 made the benchmark 25% slower, timed for real:
 
@@ -216,8 +216,8 @@ Sprint: at most 300 lines, standard library only. The judges' own counter:
 
 ```
 $ python3 sprint_count.py .
-   249  warrant.py
-   249  TOTAL of 300: inside the limit
+   256  warrant.py
+   256  TOTAL of 300: inside the limit
         4 test file(s) not counted
 ```
 

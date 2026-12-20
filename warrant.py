@@ -77,8 +77,14 @@ class Bench:
         """Folder to run the benchmark in for sha (built and warmed up), or None if it cannot run."""
         if sha not in self.ready:
             path = os.path.join(self.tmp, sha[:12])
-            git(self.repo, "worktree", "add", "--detach", path, sha)
             self.trees.append(path)
+            # a signal mid-add leaves a locked, half-made tree that no cleanup can find, so hold it until git is done
+            hold = getattr(signal, "pthread_sigmask", lambda *_: None)  # no signal mask on Windows
+            hold(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
+            try:
+                git(self.repo, "worktree", "add", "--detach", path, sha)
+            finally:
+                hold(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
             work = os.path.join(path, self.prefix)
             ok = os.path.isdir(work) and (not self.opts.build or self.run(self.opts.build, work) is not None)
             ok = ok and all(self.run(self.cmd, work) is not None for _ in range(self.opts.warmup))
@@ -154,6 +160,8 @@ class Bench:
 
     def close(self):
         """Remove every worktree this run created; the user's repository is left as it was."""
+        for sig in (signal.SIGINT, signal.SIGTERM):  # we are leaving anyway: a second signal must not cut this short
+            signal.signal(sig, signal.SIG_IGN)
         for path in self.trees:
             subprocess.run(["git", "-C", self.repo, "worktree", "remove", "--force", path], capture_output=True)
         shutil.rmtree(self.tmp, ignore_errors=True)

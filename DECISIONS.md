@@ -68,3 +68,18 @@ Merges make "the commit that did it" ambiguous: a regression can live on a side 
 Bench Warrant walks GOOD..BAD along the first-parent line (the merge commits of your main
 branch), so on a merge-heavy history it names the merge that brought the slowdown in. That is
 usually what you need to revert first. Then you can run it again inside the branch.
+
+## 9. A kill at the wrong moment must not leave a worktree behind
+
+One CI job on Linux failed the Ctrl-C/kill test: one worktree was left behind. A stress test that
+sent SIGTERM at random moments found 6 leftover worktrees in 60 kills, from three separate causes:
+
+- the path was recorded only after `git worktree add` returned, so a kill in between was missed;
+- a kill during the add stopped git halfway, leaving a locked, half-made tree that
+  `git worktree remove` and `prune` cannot find or clear;
+- a kill that arrived while cleanup was already running cut the cleanup short.
+
+The fix: record the path first, hold Ctrl-C and SIGTERM for the moment git takes to add a
+worktree (`pthread_sigmask`; they take effect once it is done), and ignore further signals
+during cleanup, since the program is exiting anyway. After the fix: 0 leftovers in 300 random kills. Windows
+has no signal mask, so the middle fix does not apply there.
