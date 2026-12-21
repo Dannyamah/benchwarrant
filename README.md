@@ -284,9 +284,9 @@ What Bench Warrant does not do, or does only roughly:
 
 ## How AI was used
 
-Built with Claude Code (Anthropic) as pair programmer. The research, lane choice and idea
-selection were done with Claude; Claude wrote the code, tests and docs under my direction.
-Every design decision is recorded in [DECISIONS.md](DECISIONS.md), and I reviewed each one.
+Built with **Claude Code** (Anthropic) as a pair programmer: it wrote the code, tests and docs
+under my direction. Every design decision is recorded in [DECISIONS.md](DECISIONS.md), with what
+we saw that led to it, and I reviewed each one.
 
 ## License
 
