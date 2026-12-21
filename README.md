@@ -5,6 +5,10 @@
 **Finds the commit that made your code slower, and won't accuse anyone without evidence.**
 256 lines of standard-library Python, one file. Code Olympics Winter 2026, **Sprint** discipline.
 
+<a href="https://youtu.be/enGAPHuaVOs"><img src="https://img.youtube.com/vi/enGAPHuaVOs/maxresdefault.jpg" alt="Watch the 2-minute demo" width="560"></a>
+
+**[Watch the 2-minute demo](https://youtu.be/enGAPHuaVOs)**: real runs of everything below, narrated.
+
 `make demo`: a 64-commit history where commit #41 made the benchmark 25% slower, timed for real:
 
 ```
@@ -129,6 +133,21 @@ each commit. **Your own working tree is never touched**, uncommitted edits inclu
 
 `--json` prints the same verdict for scripts: `verdict`, `summary`, `culprit` and `subject`, `suspects`,
 `change`, `interval`, `runs_each`, `noise` (for `noise`), `runs` and `seconds`.
+
+## Main decisions
+
+Each one is in [DECISIONS.md](DECISIONS.md) with what we saw that forced it.
+
+1. **[Throwaway worktrees](DECISIONS.md#1-throwaway-worktrees-never-the-users-checkout)**, so your checkout and uncommitted edits are never touched.
+2. **[Side by side, in rotating order](DECISIONS.md#2-measure-side-by-side-in-rotating-order)**, so thermal drift and warm caches hit every commit equally.
+3. **[Early stopping only at checkpoints, paid for with wider intervals](DECISIONS.md#3-stop-early-but-only-at-checkpoints-and-pay-for-every-look)**: peeking after every run made 2 of 8 intervals miss in the first demo.
+4. **[Each step races three commits](DECISIONS.md#4-race-three-commits-per-step-not-one-commit-against-a-threshold)** instead of comparing one with a halfway threshold, which stalled on a noisy estimate.
+5. **[A 20% trimmed mean, not the median](DECISIONS.md#5-a-20-trimmed-mean-not-the-median)**: just as deaf to a stalled run, and it found every +10% regression the median gave up on.
+6. **[The suspect is confirmed against its own parent](DECISIONS.md#6-confirm-the-suspect-against-its-own-parent-before-naming-it)** before anyone is called GUILTY.
+7. **[INCONCLUSIVE is a verdict](DECISIONS.md#7-saying-i-dont-know-is-a-verdict)**, with the suspects or the slowdown that cannot be ruled out.
+8. **[First-parent history](DECISIONS.md#8-first-parent-history-only)**, so a merge-heavy history names the merge to revert first.
+9. **[A kill at any moment leaves nothing behind](DECISIONS.md#9-a-kill-at-the-wrong-moment-must-not-leave-a-worktree-behind)**: a stress test found 6 leftovers in 60 kills; after the fix, 0 in 400.
+10. **[The "nothing planted" demo uses a visible 5% bar](DECISIONS.md#10-the-nothing-planted-demo-uses-a-5-bar-and-says-so)**, because 3% noise against a 3% bar is honestly INCONCLUSIVE now and then.
 
 ## Evidence
 
@@ -257,6 +276,7 @@ What Bench Warrant does not do, or does only roughly:
 
 | Criterion | Where to look |
 |---|---|
+| See it run | [The 2-minute demo video](https://youtu.be/enGAPHuaVOs): every terminal run in it is a real recording |
 | Functionality | `make demo`, `make demo-clear`, `make test`; the hostile-input tests in `tests/test_warrant.py`; a real Pygments regression found ([evidence/REAL_WORLD.md](evidence/REAL_WORLD.md)) |
 | Discipline mastery (Sprint) | The counter output above; one file, standard library only, no packed lines; every line does work |
 | Code quality | [`warrant.py`](warrant.py) top to bottom: 21 small functions, and comments that say why |
